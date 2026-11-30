@@ -70,66 +70,55 @@ class SiteContentTest(unittest.TestCase):
         for path in HTML_PAGES:
             self.assertNotIn("<img", read(path), path)
 
-    def test_homepage_keyword_cta_has_sms_link_and_archived_disclosure(self):
+    def test_homepage_has_no_sms_cta_and_points_to_discord(self):
         page = read(os.path.join(SITE_DIR, "index.html"))
-        sms_links = re.findall(r'<a [^>]*href="(sms:[^"]*)"[^>]*>', page)
-        self.assertGreaterEqual(len(sms_links), 1)
-        for href in sms_links:
-            self.assertEqual(html.unescape(href), "sms:+18335961548?&body=FOB")
-        self.assertIn(">Subscribe Now</a>", page)
-        self.assertIn("On a computer? Text FOB to (833) 596-1548 from your phone.", text_of(page))
-        disclosures = re.findall(r'<p class="sms-disclosure">(.*?)</p>', page, re.S)
-        self.assertEqual(len(disclosures), page.count('class="pill"') - page.count('<button type="submit" class="pill"'))
-        archived = read(os.path.join(SITE_DIR, "consent", "sms-keyword-homepage-2026-11-06.txt")).strip()
-        for d in disclosures:
-            self.assertEqual(text_of(d), archived)
-            for phrase in ("By texting FOB", "recurring automated", "Message frequency varies",
-                           "Msg & data rates may apply", "Reply STOP to cancel", "HELP for help",
-                           "Consent is not a condition of purchase", "18 or older", "Unofficial fan project"):
-                self.assertIn(phrase, text_of(d))
-            for href in ("/sms-terms/", "/terms/", "/privacy/"):
-                self.assertIn(f'href="{href}"', d)
+        body = text_of(page)
+        # SMS signup is shut down: no sms: links, no keyword CTA, no phone number, no SMS disclosure block.
+        self.assertEqual(re.findall(r'href="sms:[^"]*"', page), [])
+        self.assertNotIn("sms:", page)
+        self.assertNotIn("Text FOB", body)
+        self.assertNotIn("Subscribe Now", body)
+        self.assertNotIn("sms-disclosure", page)
+        self.assertNotIn("sms-details", page)
+        self.assertNotIn("sms-signup", page)
+        self.assertNotIn("<!--SMS_OPEN-->", page)
+        self.assertIsNone(re.search(r"\(\d{3}\)\s*\d{3}-\d{4}", body))
+        # Discord is the only join path and the copy says text alerts ended.
+        self.assertIn("<!--DISCORD_CTA-->", page)
+        self.assertIn("Join the Discord", body)
+        self.assertIn("Text alerts have ended", body)
+        self.assertIn("alerts now post in Discord only", body)
+        self.assertIn("It is the only way to get alerts now.", body)
 
     def _hero(self):
         page = read(os.path.join(SITE_DIR, "index.html"))
         return re.search(r'<section class="hero"[^>]*>(.*?)</section>', page, re.S).group(1)
 
-    def test_homepage_has_phone_pill_and_desktop_form_variants(self):
+    def test_homepage_has_no_phone_pill_or_desktop_signup_form(self):
+        page = read(os.path.join(SITE_DIR, "index.html"))
         hero = self._hero()
-        self.assertEqual(hero.count('class="sms-cta cta-phone"'), 1)
-        self.assertEqual(hero.count('class="sms-cta cta-desktop"'), 1)
-        phone = re.search(r'<div class="sms-cta cta-phone">(.*?)</div>', hero, re.S).group(1)
-        desktop = re.search(r'<div class="sms-cta cta-desktop">(.*)', hero, re.S).group(1)
-        self.assertIn('href="sms:+18335961548?&amp;body=FOB"', phone)
-        self.assertNotIn("<form", phone)
-        self.assertIn('<form id="subscribe-form" method="post" action="/api/subscribe">', desktop)
-        self.assertNotIn("sms:", desktop)
-        self.assertIn("On a computer? Text FOB to (833) 596-1548 from your phone.", text_of(desktop))
-        # only one form on the page exposes a pill-styled submit
-        self.assertIn('<button type="submit" class="pill">Subscribe Now</button>', desktop)
+        for marker in ('cta-phone', 'cta-desktop', 'sms-cta', 'id="subscribe-form"', 'action="/api/subscribe"',
+                       'type="tel"', 'name="phone"', 'name="consent"', 'name="age_18_plus"',
+                       'name="consent_version"', 'name="form_version"', "<!--TURNSTILE_WIDGET-->"):
+            self.assertNotIn(marker, page, marker)
+        self.assertNotIn("<form", hero)
+        self.assertNotIn('<button type="submit"', page)
+        self.assertNotIn('class="pill-fallback"', page)
 
-    def test_discord_cta_placeholder_and_sms_details_order(self):
+    def test_discord_cta_placeholder_is_the_only_hero_cta(self):
         page = read(os.path.join(SITE_DIR, "index.html"))
         hero = self._hero()
         self.assertEqual(page.count("<!--DISCORD_CTA-->"), 1)
-        self.assertEqual(page.count("<!--SMS_OPEN-->"), 1)
         self.assertIn("<!--DISCORD_CTA-->", hero)
-        discord_ph = hero.index("<!--DISCORD_CTA-->")
-        sms_details = hero.index('<details class="sms-details" id="sms-signup"')
-        self.assertLess(discord_ph, sms_details)
-        summary = re.search(r"<summary>(.*?)</summary>", hero[sms_details:], re.S).group(1)
-        self.assertEqual(text_of(summary), "Don't have Discord? Join our limited SMS alert spots.")
-        sms_block = hero[sms_details:hero.index("</details>", sms_details)]
-        self.assertIn('class="sms-disclosure"', sms_block)
-        self.assertIn("Spots are limited because each text costs money.", text_of(sms_block))
-        for href in ("/sms-terms/", "/terms/", "/privacy/"):
-            self.assertIn(f'href="{href}"', sms_block)
-        self.assertIn('href="sms:+18335961548?&amp;body=FOB"', sms_block)
-        self.assertIn('<form id="subscribe-form"', sms_block)
-        # Disclosure and legal links live with the SMS CTA inside the dropdown, not above it.
-        before_sms = hero[:sms_details]
-        self.assertNotIn('class="sms-disclosure"', before_sms)
-        self.assertNotIn('href="sms:', before_sms)
+        # The SMS dropdown is gone entirely: no details block, no summary, no open-state placeholder.
+        self.assertEqual(page.count("<!--SMS_OPEN-->"), 0)
+        self.assertNotIn("<details", hero)
+        self.assertNotIn("<summary", hero)
+        self.assertNotIn("Don't have Discord?", text_of(hero))
+        self.assertNotIn("limited SMS alert spots", text_of(page))
+        self.assertNotIn("Spots are limited", text_of(page))
+        self.assertNotIn('class="sms-disclosure"', hero)
+        self.assertNotIn('href="sms:', hero)
 
     def test_discord_cta_template_and_empty_invite_fallback(self):
         tpl = read(os.path.join(ROOT, "terraform", "discord-cta.html.tpl"))
@@ -144,21 +133,22 @@ class SiteContentTest(unittest.TestCase):
         filled = tpl.replace("DISCORD_INVITE_URL", invite)
         self.assertIn(f'href="{invite}"', filled)
         page = read(os.path.join(SITE_DIR, "index.html"))
-        # Invite set: Discord CTA appears before SMS details; SMS stays closed.
-        with_invite = page.replace("<!--DISCORD_CTA-->", filled).replace("<!--SMS_OPEN-->", "")
+        # Invite set: the Discord CTA fills the hero and there is no SMS option next to it.
+        with_invite = page.replace("<!--DISCORD_CTA-->", filled)
         hero_with = re.search(r'<section class="hero"[^>]*>(.*?)</section>', with_invite, re.S).group(1)
-        self.assertLess(hero_with.index("Join the Discord"), hero_with.index('class="sms-details"'))
+        self.assertIn("Join the Discord", hero_with)
         self.assertIn(f'href="{invite}"', hero_with)
-        self.assertRegex(hero_with, r'<details class="sms-details" id="sms-signup">')
-        self.assertNotRegex(hero_with, r'<details class="sms-details" id="sms-signup"\s+open')
-        # Invite empty: Discord CTA gone; SMS open as today.
-        without = page.replace("<!--DISCORD_CTA-->", "").replace("<!--SMS_OPEN-->", " open")
+        self.assertNotIn("sms-details", hero_with)
+        self.assertNotIn('href="sms:', hero_with)
+        self.assertNotIn("<form", hero_with)
+        # Invite empty: Discord CTA gone and still no SMS fallback.
+        without = page.replace("<!--DISCORD_CTA-->", "")
         hero_without = re.search(r'<section class="hero"[^>]*>(.*?)</section>', without, re.S).group(1)
         self.assertNotIn("Join the Discord", hero_without)
         self.assertNotIn("discord-cta", hero_without)
-        self.assertRegex(hero_without, r'<details class="sms-details" id="sms-signup"\s+open')
-        self.assertIn('href="sms:+18335961548?&amp;body=FOB"', hero_without)
-        self.assertIn('<form id="subscribe-form"', hero_without)
+        self.assertNotIn("sms-details", hero_without)
+        self.assertNotIn('href="sms:', hero_without)
+        self.assertNotIn("<form", hero_without)
 
     def test_device_split_is_css_with_phone_default_off(self):
         css = read(os.path.join(SITE_DIR, "assets", "style.css"))
@@ -168,26 +158,27 @@ class SiteContentTest(unittest.TestCase):
         self.assertRegex(m.group(1), r"\.cta-phone\s*\{\s*display:\s*block;")
         self.assertRegex(m.group(1), r"\.cta-desktop\s*\{\s*display:\s*none;")
 
-    def test_desktop_form_consent_and_age_boxes_are_unchecked_and_full_disclosure(self):
+    def test_homepage_has_no_consent_or_age_checkboxes(self):
+        page = read(os.path.join(SITE_DIR, "index.html"))
         hero = self._hero()
-        boxes = re.findall(r'<input type="checkbox"[^>]*>', hero)
-        self.assertEqual(len(boxes), 2)
-        for box in boxes:
-            self.assertNotIn("checked", box)
-            self.assertIn("required", box)
-        self.assertIn('type="tel"', hero)
-        self.assertIn('autocomplete="tel"', hero)
-        self.assertIn('name="campaign_id" value="fob-twilight-town-mall-2026"', hero)
-        self.assertIn(f'name="consent_version" value="{os.environ["CONSENT_VERSION"]}"', hero)
-        label = text_of(re.search(r'<label for="consent" id="consent-text">(.*?)</label>', hero, re.S).group(1))
-        archived = read(os.path.join(SITE_DIR, "consent", f'{os.environ["CONSENT_VERSION"]}.txt')).strip()
-        self.assertEqual(label, archived)
-        for phrase in ("text this number once to confirm", "reply YES", "Msg frequency varies",
-                       "Msg & data rates may apply", "STOP", "HELP", "not a condition of any purchase"):
-            self.assertIn(phrase, label)
-        for href in ("/sms-terms/", "/terms/", "/privacy/"):
-            self.assertIn(f'href="{href}"', hero)
-        self.assertIn("<!--TURNSTILE_WIDGET-->", hero)
+        # No way to give SMS consent on the homepage any more.
+        self.assertEqual(re.findall(r'<input type="checkbox"[^>]*>', page), [])
+        self.assertNotIn('id="consent"', page)
+        self.assertNotIn('id="consent-text"', page)
+        self.assertNotIn('id="age"', page)
+        self.assertNotIn("I'm 18 or older", text_of(page))
+        self.assertNotIn("text me Mall Rat Alerts", text_of(page))
+        self.assertNotIn("reply YES", text_of(page))
+        self.assertNotIn("Msg & data rates may apply", text_of(hero))
+        self.assertNotIn("consent_version", page)
+        self.assertNotIn('type="tel"', page)
+        self.assertNotIn('autocomplete="tel"', page)
+        self.assertNotIn("<input", hero)
+        self.assertNotIn('name="campaign_id"', hero)
+        # Legal pages stay reachable from the footer (existing subscribers still need STOP/unsubscribe info).
+        footer = re.search(r"<footer.*?</footer>", page, re.S).group(0)
+        for href in ("/sms-terms/", "/terms/", "/privacy/", "/unsubscribe/"):
+            self.assertIn(f'href="{href}"', footer)
 
     def test_homepage_posthog_events_are_phoneless(self):
         js = read(os.path.join(SITE_DIR, "assets", "app.js"))
@@ -196,14 +187,24 @@ class SiteContentTest(unittest.TestCase):
         self.assertIn('device: "desktop"', js)
         self.assertNotRegex(js, r"track\([^)]*phone")
 
-    def test_hero_has_pill_fallback_and_disclosure(self):
+    def test_hero_is_discord_only(self):
         page = read(os.path.join(SITE_DIR, "index.html"))
-        hero = re.search(r'<section class="hero"[^>]*>(.*?)</section>', page, re.S).group(1)
-        self.assertIn('href="sms:+18335961548?&amp;body=FOB"', hero)
-        self.assertIn('class="sms-disclosure"', hero)
-        self.assertIn("On a computer? Text FOB to (833) 596-1548 from your phone.", text_of(hero))
-        for href in ("/sms-terms/", "/terms/", "/privacy/"):
-            self.assertIn(f'href="{href}"', hero)
+        hero = self._hero()
+        hero_text = text_of(hero)
+        self.assertIn("<!--DISCORD_CTA-->", hero)
+        self.assertNotIn('href="sms:', hero)
+        self.assertNotIn('class="sms-disclosure"', hero)
+        self.assertNotIn("On a computer?", hero_text)
+        self.assertNotIn("Text FOB", hero_text)
+        self.assertNotIn("Text FOB", text_of(page))
+        self.assertIn("Free fan alerts when the Twilight Town Mall on falloutboy.com changes.", hero_text)
+        title = re.search(r"<title>(.*?)</title>", page, re.S).group(1)
+        self.assertIn("Discord", title)
+        desc = re.search(r'<meta name="description" content="(.*?)">', page, re.S).group(1)
+        self.assertIn("Discord", desc)
+        self.assertIn("Text alerts have ended", desc)
+        self.assertNotIn("Text FOB", desc)
+        self.assertIsNone(re.search(r"\d{3}\D{0,3}\d{3}\D?\d{4}", desc))
 
     def test_homepage_sections_are_collapsible_with_recent_alerts_open(self):
         page = read(os.path.join(SITE_DIR, "index.html"))
@@ -259,9 +260,11 @@ class SiteContentTest(unittest.TestCase):
             self.assertIsNone(banned.search(body), rel)
         js = read(os.path.join(SITE_DIR, "assets", "app.js"))
         self.assertIsNone(banned.search(js))
-        self.assertIn("Alerts are live and go out by text when the site changes", js)
+        self.assertIn("Alerts are live and post in our Discord when the site changes", js)
+        self.assertNotIn("go out by text", js)
         home = read(os.path.join(SITE_DIR, "index.html"))
-        self.assertIn("Alerts are live and go out by text when the site changes", home)
+        self.assertIn("Alerts are live and post in our Discord when the site changes", home)
+        self.assertNotIn("go out by text", home)
 
     def test_web_consent_archives_published(self):
         # Earlier web sign-ups reference v1 and its hash, so it stays unchanged; v2 is the current form text.
@@ -289,11 +292,15 @@ class SiteContentTest(unittest.TestCase):
             for placeholder in ("[OPERATOR", "[GOVERNING"):
                 self.assertNotIn(placeholder, body, page)
 
-    def test_text_to_join_is_documented_on_homepage_and_terms(self):
-        home = text_of(read(os.path.join(SITE_DIR, "index.html")))
-        self.assertIn("Text FOB", home)
-        self.assertIn("(833) 596-1548", home)
-        self.assertIn("sms:+18335961548", read(os.path.join(SITE_DIR, "index.html")))
+    def test_text_to_join_is_removed_from_homepage_but_documented_in_terms(self):
+        raw = read(os.path.join(SITE_DIR, "index.html"))
+        home = text_of(raw)
+        self.assertNotIn("Text FOB", home)
+        self.assertIsNone(re.search(r"\(?\d{3}\)?[ .-]?\d{3}[ .-]\d{4}", home))
+        self.assertIsNone(re.search(r"sms:\+?\d+", raw))
+        self.assertIn("Join the Discord", home)
+        self.assertIn("Are text (SMS) alerts still available?", home)
+        self.assertIn("If you still get a text from us, reply STOP", home)
         terms = text_of(read(os.path.join(SITE_DIR, "sms-terms", "index.html")))
         self.assertIn("By text:", terms)
         self.assertIn("FOB", terms)

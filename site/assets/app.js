@@ -190,7 +190,7 @@
       .then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.json(); })
       .then(function (data) {
         var rows = ((data && data.alerts) || []).slice();
-        if (!rows.length) { note("alert-empty", "No alerts yet. Alerts are live and go out by text when the site changes; they also show up here."); return; }
+        if (!rows.length) { note("alert-empty", "No alerts yet. Alerts are live and post in our Discord when the site changes; they also show up here."); return; }
         rows.sort(function (x, y) { return String(y.sent_at || "").localeCompare(String(x.sent_at || "")); });
         list.textContent = "";
         rows.forEach(function (a) {
